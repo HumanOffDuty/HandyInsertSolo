@@ -310,6 +310,32 @@ namespace HandyInsertSolo
                   !expired.Consume(form, end, 0x77, 0x100, 0), "timeout across tick wrap");
         }
 
+        private static void PauseKey()
+        {
+            // P/B alone is VK_PAUSE. Ctrl+Break (VK_CANCEL) is a different shortcut.
+            var form = new IntPtr(8);
+            var request = new KeyDetection(form, 0);
+            Check(request.Consume(form, 1, 0x13, 0x100, 0) &&
+                  request.Consume(form, 8001, 0x13, 0x101, 0x80) &&
+                  request.State == DetectionState.Selected && request.Choice.Name == "Pause",
+                  "detect P/B as Pause");
+            bool down;
+            Check(!InsertFilter.Accept(request.Choice, 0x03, 0x100, 1, out down), "leave Ctrl+Break alone");
+
+            var t = new FakeTests();
+            Check(t.hold.TryConfigure(new SoloSettings(request.Choice, 800)), "select Pause");
+            t.Edge(true, 0, false, 0x45);
+            t.Edge(false, 8000, false, 0x45);
+            t.Edge(true, 8422, false, 0x45);
+            t.Edge(false, 9000, false, 0x45);
+            t.Tick(9800);
+            Check(t.delivered == "D" && t.gaps.Count == 1 && t.gaps[0] == 422, "recover Pause gap");
+            t.Tick(9801);
+            Check(t.delivered == "Du" && t.sentButton.Code == 0x13 && t.sentScan == 0x45 &&
+                  t.flags == "K" && t.events[t.events.Count - 1].ToString().Contains("PAUSE SYNTHETIC UP"),
+                  "release the original Pause key once");
+        }
+
         private static int Main()
         {
             try
@@ -334,6 +360,8 @@ namespace HandyInsertSolo
                 Console.WriteLine("PASS  settings defaults, round trip, replacement and invalid files");
                 DetectKey();
                 Console.WriteLine("PASS  foreground detection, repeats, release, Escape, unsupported keys and timeout");
+                PauseKey();
+                Console.WriteLine("PASS  P/B detection as Pause, Ctrl+Break isolation, recovery and release");
                 return 0;
             }
             catch (Exception ex)

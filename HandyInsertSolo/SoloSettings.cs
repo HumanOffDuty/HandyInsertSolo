@@ -32,6 +32,7 @@ namespace HandyInsertSolo
         private static List<ButtonChoice> Choices()
         {
             var items = new List<ButtonChoice> { Insert };
+            items.Add(new ButtonChoice(0x13, "Pause")); // VK_PAUSE (P/B)
             for (int i = 1; i <= 24; i++) items.Add(new ButtonChoice(0x6F + i, "F" + i));
             items.Add(new ButtonChoice(0x24, "Home"));
             items.Add(new ButtonChoice(0x23, "End"));
