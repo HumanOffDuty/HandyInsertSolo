@@ -9,13 +9,12 @@ namespace HandyInsertSolo
 {
     internal sealed class MainForm : Form
     {
-        private const string Title = "Handy Insert Solo";
+        internal const string Title = "Handy Insert Solo";
         private const string LogName = "Insert-Solo.log";
-        private const string RestoreEvent = @"Local\HandyInsertSolo.ShowWindow";
         private static readonly Color Ink = Color.FromArgb(24, 40, 61);
         private static readonly Color Muted = Color.FromArgb(79, 95, 114);
         private static readonly Color Blue = Color.FromArgb(29, 79, 165);
-        private readonly WindowsInput input;
+        private readonly ShortcutInput input;
         private readonly EventWaitHandle restore;
         private readonly Timer refresh = new Timer { Interval = 60 };
         private readonly NotifyIcon tray = new NotifyIcon();
@@ -35,7 +34,7 @@ namespace HandyInsertSolo
         private bool logFailed, finished, exiting, started, restoring;
         private Phase displayed;
 
-        internal MainForm(WindowsInput input, EventWaitHandle restore, string settingsPath,
+        internal MainForm(ShortcutInput input, EventWaitHandle restore, string settingsPath,
                           string warning, TextWriter log = null)
         {
             this.input = input;
@@ -411,54 +410,6 @@ namespace HandyInsertSolo
             if (!alreadyStopped && e.CloseReason == CloseReason.UserClosing && Warning() != null)
                 MessageBox.Show(Warning(), Title, MessageBoxButtons.OK, MessageBoxIcon.Warning);
             base.OnFormClosing(e);
-        }
-
-        [STAThread]
-        private static void Main()
-        {
-            bool first;
-            // Share the original bridge's mutex so that both cannot hook Insert.
-            using (var instance = new System.Threading.Mutex(true, @"Local\HandyInsert.InsertToF8", out first))
-            {
-                if (!first)
-                {
-                    try
-                    {
-                        using (var signal = EventWaitHandle.OpenExisting(RestoreEvent)) signal.Set();
-                    }
-                    catch (System.Threading.WaitHandleCannotBeOpenedException)
-                    {
-                        MessageBox.Show("先に起動した Handy Insert を終了してください。F8 版とは同時に使えません。", Title);
-                    }
-                    catch (UnauthorizedAccessException)
-                    {
-                        MessageBox.Show("起動中のアプリをタスクトレイから開いてください。", Title);
-                    }
-                    return;
-                }
-                try
-                {
-                    Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
-                    Application.EnableVisualStyles();
-                    Application.SetCompatibleTextRenderingDefault(false);
-                    string path = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, SoloSettings.FileName);
-                    string warning;
-                    SoloSettings settings = SoloSettings.Load(path, out warning);
-                    using (var signal = new EventWaitHandle(false, System.Threading.EventResetMode.AutoReset, RestoreEvent))
-                    using (var input = new WindowsInput(settings))
-                    using (var form = new MainForm(input, signal, path, warning))
-                    {
-                        try { Application.Run(form); }
-                        finally { form.Finish(); }
-                    }
-                }
-                catch (Exception)
-                {
-                    MessageBox.Show("予期しないエラーで停止しました。必要に応じて対象キーを一度押して離してください。",
-                        Title, MessageBoxButtons.OK, MessageBoxIcon.Error);
-                }
-                finally { instance.ReleaseMutex(); }
-            }
         }
     }
 }

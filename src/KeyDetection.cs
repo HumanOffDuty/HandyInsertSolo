@@ -29,7 +29,7 @@ namespace HandyInsertSolo
         internal bool Consume(IntPtr foreground, int now, int key, int message, int flags)
         {
             bool down;
-            if (foreground != owner || Expired(now) || !InsertFilter.PhysicalEdge(message, flags, out down))
+            if (foreground != owner || Expired(now) || !KeyFilter.PhysicalEdge(message, flags, out down))
                 return false;
             if (State == DetectionState.Waiting)
             {

@@ -8,7 +8,7 @@ namespace HandyInsertSolo
     internal sealed class FakeTests
     {
         private const int ExpectedGraceMs = 800;
-        private readonly InsertHold hold;
+        private readonly KeyHold hold;
         private readonly List<Entry> events = new List<Entry>();
         private readonly List<int> gaps = new List<int>();
         // Uppercase edges passed through. Lowercase edges were injected.
@@ -21,7 +21,7 @@ namespace HandyInsertSolo
 
         private FakeTests()
         {
-            hold = new InsertHold(SoloSettings.Default,
+            hold = new KeyHold(SoloSettings.Default,
                 delegate(bool down, ButtonChoice button, Stroke stroke)
                 {
                     if (down ? rejectDown : rejectUp) return false;
@@ -42,7 +42,7 @@ namespace HandyInsertSolo
         private void Edge(bool down, long at, bool extended = true, ushort scan = 0x52)
         {
             now = at;
-            Route route = hold.Insert(down, at, new Stroke(scan, extended));
+            Route route = hold.HandleEdge(down, at, new Stroke(scan, extended));
             Check(route != Route.Failed, "unexpected rejection");
             if (route == Route.Pass) delivered += down ? "D" : "U";
         }
@@ -119,7 +119,7 @@ namespace HandyInsertSolo
             // The callback arrives late, but the event timestamp is exactly at the deadline.
             long deadline = 50 + ExpectedGraceMs;
             t.now = deadline + 20;
-            Check(t.hold.Insert(true, deadline, new Stroke(0x52, true)) == Route.Suppress, "late callback");
+            Check(t.hold.HandleEdge(true, deadline, new Stroke(0x52, true)) == Route.Suppress, "late callback");
             t.Tick(deadline + 50);
             Check(t.delivered == "D" && t.gaps.Count == 2 && t.gaps[0] == 37 && t.gaps[1] == ExpectedGraceMs,
                   "independent gaps with no stale timeout");
@@ -187,7 +187,7 @@ namespace HandyInsertSolo
             r.Edge(true, 0);
             r.Edge(false, 1);
             r.rejectDown = true;
-            Check(r.hold.Insert(true, 1 + ExpectedGraceMs + 1, new Stroke(0x52, true)) == Route.Failed && !r.hold.Held &&
+            Check(r.hold.HandleEdge(true, 1 + ExpectedGraceMs + 1, new Stroke(0x52, true)) == Route.Failed && !r.hold.Held &&
                   r.events[4].Kind == Signal.DownFailed && r.delivered == "Du", "failed late replay");
         }
 
@@ -200,20 +200,20 @@ namespace HandyInsertSolo
                 int vk = button.Code;
                 Check(codes.Add(vk), "unique button code");
                 for (int key = 0; key < 256; key++)
-                    Check(InsertFilter.Accept(button, key, 0x100, 0, out down) == (key == vk), "only selected key");
-                Check(!InsertFilter.Accept(button, vk, 0x100, 0x10, out down) &&
-                      !InsertFilter.Accept(button, vk, 0x101, 0x92, out down) &&
-                      !InsertFilter.Accept(button, vk, 0x100, 2, out down) &&
-                      !InsertFilter.Accept(button, vk, 0x102, 0, out down), "injected or unrelated message");
-                Check(InsertFilter.Accept(button, vk, 0x104, 1, out down) && down &&
-                      InsertFilter.Accept(button, vk, 0x105, 0x81, out down) && !down &&
-                      InsertFilter.Accept(button, vk, 0x101, 0x80, out down) && !down, "normal and system edges");
+                    Check(KeyFilter.Accept(button, key, 0x100, 0, out down) == (key == vk), "only selected key");
+                Check(!KeyFilter.Accept(button, vk, 0x100, 0x10, out down) &&
+                      !KeyFilter.Accept(button, vk, 0x101, 0x92, out down) &&
+                      !KeyFilter.Accept(button, vk, 0x100, 2, out down) &&
+                      !KeyFilter.Accept(button, vk, 0x102, 0, out down), "injected or unrelated message");
+                Check(KeyFilter.Accept(button, vk, 0x104, 1, out down) && down &&
+                      KeyFilter.Accept(button, vk, 0x105, 0x81, out down) && !down &&
+                      KeyFilter.Accept(button, vk, 0x101, 0x80, out down) && !down, "normal and system edges");
             }
             long wrap = 1L << 32;
             FakeTests t = new FakeTests();
             t.Edge(true, wrap - 500);
-            t.Edge(false, InsertFilter.ExpandTime(0xFFFFFF9C, wrap + 5));
-            t.Edge(true, InsertFilter.ExpandTime(100, wrap + 110));
+            t.Edge(false, KeyFilter.ExpandTime(0xFFFFFF9C, wrap + 5));
+            t.Edge(true, KeyFilter.ExpandTime(100, wrap + 110));
             Check(t.delivered == "D" && t.gaps[0] == 200, "32-bit timestamp wrap");
         }
 
@@ -320,7 +320,7 @@ namespace HandyInsertSolo
                   request.State == DetectionState.Selected && request.Choice.Name == "Pause",
                   "detect P/B as Pause");
             bool down;
-            Check(!InsertFilter.Accept(request.Choice, 0x03, 0x100, 1, out down), "leave Ctrl+Break alone");
+            Check(!KeyFilter.Accept(request.Choice, 0x03, 0x100, 1, out down), "leave Ctrl+Break alone");
 
             var t = new FakeTests();
             Check(t.hold.TryConfigure(new SoloSettings(request.Choice, 800)), "select Pause");

@@ -1,46 +1,39 @@
 using System;
-using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
 using System.Threading;
 
 namespace HandyInsertSolo
 {
-    internal enum Phase { Starting, Ready, Holding, Grace, Stopped }
-
     // This thread owns both the low-level hook and the deadline. It never writes
     // files, waits for the form, or calls any UI code from the hook.
-    internal sealed class WindowsInput : IDisposable
+    internal sealed class WindowsInput : ShortcutInput, IDisposable
     {
         private readonly AutoResetEvent wake = new AutoResetEvent(false);
         private readonly Thread thread;
         private readonly HookProc callback; // Keep the native callback rooted.
-        private readonly InsertHold hold;
+        private readonly KeyHold hold;
         private IntPtr hook;
         private volatile bool stopping;
         private volatile SoloSettings requested;
-        internal SoloSettings Active { get { return hold.Settings; } }
-        internal volatile KeyDetection Detection;
-        internal volatile Phase State = Phase.Starting;
-        internal volatile string Error;
-        internal readonly ConcurrentQueue<Entry> Events = new ConcurrentQueue<Entry>();
+        internal override SoloSettings Active { get { return hold.Settings; } }
 
         internal WindowsInput(SoloSettings initial)
         {
             callback = OnKey;
             requested = initial;
-            hold = new InsertHold(initial, SendButton, Record);
+            hold = new KeyHold(initial, SendButton, Record);
             thread = new Thread(Run) { Name = "Shortcut input", IsBackground = true };
         }
 
-        internal void Start() { thread.Start(); }
+        internal override void Start() { thread.Start(); }
 
-        internal void Configure(SoloSettings next)
+        internal override void Configure(SoloSettings next)
         {
             requested = next;
             wake.Set();
         }
 
-        internal void Stop()
+        internal override void Stop()
         {
             stopping = true;
             wake.Set();
@@ -146,11 +139,11 @@ namespace HandyInsertSolo
                     if (key != target.Code) return CallNextHookEx(IntPtr.Zero, code, message, data);
                     bool down;
                     int flags = Marshal.ReadInt32(data, 8);
-                    if (InsertFilter.Accept(target, key, message.ToInt32(), flags, out down))
+                    if (KeyFilter.Accept(target, key, message.ToInt32(), flags, out down))
                     {
                         uint stamp = unchecked((uint)Marshal.ReadInt32(data, 12));
                         var stroke = new Stroke((ushort)Marshal.ReadInt32(data, 4), (flags & 1) != 0);
-                        Route route = hold.Insert(down, InsertFilter.ExpandTime(stamp, GetTickCount64()),
+                        Route route = hold.HandleEdge(down, KeyFilter.ExpandTime(stamp, GetTickCount64()),
                                                   stroke);
                         if (route == Route.Failed)
                             Error = target + " を送信できません。アプリの実行権限を確認してください。";

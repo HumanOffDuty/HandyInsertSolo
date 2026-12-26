@@ -1,7 +1,7 @@
 @echo off
 setlocal
-set "APP=%~dp0HandyInsertSolo\HandyInsertSolo.exe"
-set "NEXT=%~dp0HandyInsertSolo\HandyInsertSolo.next.exe"
+set "APP=%~dp0HandyInsertSolo.exe"
+set "NEXT=%~dp0HandyInsertSolo.next.exe"
 if exist "%NEXT%" (
     move /y "%NEXT%" "%APP%" >nul
     if errorlevel 1 (
@@ -10,10 +10,10 @@ if exist "%NEXT%" (
     )
 )
 if not exist "%APP%" (
-    call "%~dp0HandyInsertSolo\Build.cmd"
+    call "%~dp0Build.cmd"
     if errorlevel 1 goto failed
 )
-start "" /D "%~dp0HandyInsertSolo" "%APP%"
+start "" /D "%~dp0." "%APP%"
 if not errorlevel 1 exit /b 0
 :failed
 echo Could not start Handy Insert Solo. Check the README.

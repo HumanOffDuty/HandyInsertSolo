@@ -11,7 +11,7 @@ namespace HandyInsertSolo
 
     internal enum Route { Pass, Suppress, Failed }
 
-    internal static class InsertFilter
+    internal static class KeyFilter
     {
         internal static bool Accept(ButtonChoice target, int key, int message, int flags, out bool down)
         {
@@ -85,7 +85,7 @@ namespace HandyInsertSolo
     }
 
     // One owner thread serializes physical edges, timeout and shutdown.
-    internal sealed class InsertHold
+    internal sealed class KeyHold
     {
         private readonly Func<bool, ButtonChoice, Stroke, bool> send;
         private readonly Action<Signal, long?, int> record;
@@ -96,7 +96,7 @@ namespace HandyInsertSolo
         internal bool Held { get; private set; }
         internal bool Pending { get { return releasedAt.HasValue; } }
 
-        internal InsertHold(SoloSettings initial, Func<bool, ButtonChoice, Stroke, bool> send,
+        internal KeyHold(SoloSettings initial, Func<bool, ButtonChoice, Stroke, bool> send,
                             Action<Signal, long?, int> record)
         {
             settings = initial;
@@ -112,7 +112,7 @@ namespace HandyInsertSolo
             return true;
         }
 
-        internal Route Insert(bool down, long time, Stroke physical)
+        internal Route HandleEdge(bool down, long time, Stroke physical)
         {
             record(down ? Signal.ButtonDown : Signal.ButtonUp, time, 0);
             if (!Held)

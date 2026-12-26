@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Concurrent;
 using System.Drawing;
 using System.IO;
 using System.Reflection;
@@ -7,21 +6,15 @@ using System.Windows.Forms;
 
 namespace HandyInsertSolo
 {
-    // Compiled INSTEAD of WindowsInput.cs. No hook or native keyboard API.
-    internal enum Phase { Starting, Ready, Holding, Grace, Stopped }
-    internal sealed class WindowsInput : IDisposable
+    // No hook or native keyboard API is linked into the tray tests.
+    internal sealed class FakeInput : ShortcutInput
     {
         internal int Starts, Stops, Changes;
-        internal SoloSettings Active = SoloSettings.Default;
-        internal volatile KeyDetection Detection;
-        internal WindowsInput(SoloSettings initial) { Active = initial; }
-        internal void Configure(SoloSettings next) { Changes++; Active = next; }
-        internal Phase State;
-        internal string Error { get { return null; } }
-        internal readonly ConcurrentQueue<Entry> Events = new ConcurrentQueue<Entry>();
-        internal void Start() { Starts++; State = Phase.Ready; }
-        internal void Stop() { Stops++; State = Phase.Stopped; }
-        public void Dispose() {}
+        private SoloSettings active = SoloSettings.Default;
+        internal override SoloSettings Active { get { return active; } }
+        internal override void Configure(SoloSettings next) { Changes++; active = next; }
+        internal override void Start() { Starts++; State = Phase.Ready; }
+        internal override void Stop() { Stops++; State = Phase.Stopped; }
     }
 
     internal static class TrayTests
@@ -45,8 +38,8 @@ namespace HandyInsertSolo
             {
                 Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
                 Application.EnableVisualStyles();
+                var input = new FakeInput();
                 using (var signal = new System.Threading.AutoResetEvent(false))
-                using (var input = new WindowsInput(SoloSettings.Default))
                 using (var writer = new StringWriter())
                 using (var form = new MainForm(input, signal, path, null, writer))
                 {

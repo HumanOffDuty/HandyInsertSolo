@@ -1,12 +1,14 @@
-*.log
-*.txt
-*.wav
-*.exe
-*.pdb
-*.user
-*.suo
-.vs/
-bin/
-obj/
-HandyInsertSolo/HandyInsertSolo.ini
-HandyInsertSolo/HandyInsertSolo.ini.tmp
+# The app runs in this checkout. Publish only the source, tests and launch files.
+/*
+!/.gitignore
+!/.gitattributes
+!/README.md
+!/Build.cmd
+!/Start-HandyInsertSolo.cmd
+!/src/
+!/Tests/
+/src/*
+!/src/*.cs
+!/src/Insert.ico
+/Tests/*
+!/Tests/*.cs
