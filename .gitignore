@@ -1,0 +1,10 @@
+*.log
+*.txt
+*.wav
+*.exe
+*.pdb
+*.user
+*.suo
+.vs/
+bin/
+obj/
