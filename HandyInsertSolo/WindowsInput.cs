@@ -19,6 +19,7 @@ namespace HandyInsertSolo
         private volatile bool stopping;
         private volatile SoloSettings requested;
         internal SoloSettings Active { get { return hold.Settings; } }
+        internal volatile KeyDetection Detection;
         internal volatile Phase State = Phase.Starting;
         internal volatile string Error;
         internal readonly ConcurrentQueue<Entry> Events = new ConcurrentQueue<Entry>();
@@ -131,14 +132,21 @@ namespace HandyInsertSolo
         {
             try
             {
-                // Read only vkCode for the initial filter. No other key is copied,
-                // translated, retained, logged or suppressed.
-                ButtonChoice target = Active.Button;
-                if (code == 0 && !stopping && Error == null && Marshal.ReadInt32(data) == target.Code)
+                if (code == 0 && !stopping && Error == null)
                 {
+                    ButtonChoice target = Active.Button;
+                    int key = Marshal.ReadInt32(data);
+                    KeyDetection detection = Detection;
+                    if (detection != null && !hold.Held &&
+                        detection.Consume(GetForegroundWindow(), Environment.TickCount, key,
+                                          message.ToInt32(), Marshal.ReadInt32(data, 8)))
+                        return new IntPtr(1);
+
+                    // Outside explicit detection, only the configured key enters the filter.
+                    if (key != target.Code) return CallNextHookEx(IntPtr.Zero, code, message, data);
                     bool down;
                     int flags = Marshal.ReadInt32(data, 8);
-                    if (InsertFilter.Accept(target, Marshal.ReadInt32(data), message.ToInt32(), flags, out down))
+                    if (InsertFilter.Accept(target, key, message.ToInt32(), flags, out down))
                     {
                         uint stamp = unchecked((uint)Marshal.ReadInt32(data, 12));
                         var stroke = new Stroke((ushort)Marshal.ReadInt32(data, 4), (flags & 1) != 0);
@@ -209,6 +217,8 @@ namespace HandyInsertSolo
         private static extern IntPtr GetModuleHandle(string name);
         [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
         private static extern IntPtr SetWindowsHookEx(int id, HookProc proc, IntPtr module, uint threadId);
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetForegroundWindow();
         [DllImport("user32.dll")]
         private static extern bool UnhookWindowsHookEx(IntPtr hook);
         [DllImport("user32.dll")]

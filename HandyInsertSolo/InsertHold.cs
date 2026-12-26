@@ -15,8 +15,13 @@ namespace HandyInsertSolo
     {
         internal static bool Accept(ButtonChoice target, int key, int message, int flags, out bool down)
         {
+            return PhysicalEdge(message, flags, out down) && key == target.Code;
+        }
+
+        internal static bool PhysicalEdge(int message, int flags, out bool down)
+        {
             down = message == 0x100 || message == 0x104; // WM_KEYDOWN, WM_SYSKEYDOWN
-            return key == target.Code && (flags & (0x10 | 0x02)) == 0 &&
+            return (flags & (0x10 | 0x02)) == 0 &&
                    (down || message == 0x101 || message == 0x105);
         }
 

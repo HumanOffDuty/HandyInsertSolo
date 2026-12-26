@@ -24,7 +24,8 @@ namespace HandyInsertSolo
         private readonly Panel card;
         private readonly Label status, detail, count, last, logLabel, closeHint;
         private readonly Label activeButton, activeGrace, feedback;
-        private readonly Button stop, save;
+        private readonly Button stop, save, detect;
+        private readonly LinkLabel reset;
         private readonly ComboBox buttonPicker;
         private readonly NumericUpDown graceEditor;
         private readonly string settingsPath;
@@ -49,7 +50,7 @@ namespace HandyInsertSolo
             BackColor = Color.White;
             AutoScaleDimensions = new SizeF(96, 96);
             AutoScaleMode = AutoScaleMode.Dpi;
-            ClientSize = new Size(464, 508);
+            ClientSize = new Size(464, 520);
 
             activeButton = Caption(this, input.Active.Button.Name, 21, 10, 216, 48, 20, Ink, true);
             activeGrace = Caption(this, "", 240, 18, 200, 34, 11, Muted, false);
@@ -66,47 +67,58 @@ namespace HandyInsertSolo
             Controls.Add(new Panel { Bounds = new Rectangle(24, 248, 416, 1),
                                      BackColor = Color.FromArgb(219, 227, 235) });
             Caption(this, "設定", 21, 259, 150, 30, 13, Ink, true);
-            LinkLabel reset = new LinkLabel {
+            reset = new LinkLabel {
                 Text = "初期値に戻す", Bounds = new Rectangle(304, 260, 136, 28),
                 TextAlign = ContentAlignment.MiddleRight, Font = new Font("Yu Gothic UI", 10),
                 LinkColor = Blue, LinkBehavior = LinkBehavior.HoverUnderline
             };
             Controls.Add(reset);
             Caption(this, "対象キー", 22, 295, 160, 23, 10, Muted, false);
-            Caption(this, "解除猶予（ms）", 199, 295, 130, 23, 10, Muted, false);
+            Caption(this, "解除猶予（ms）", 305, 295, 135, 23, 10, Muted, false);
             buttonPicker = new ComboBox {
                 AccessibleName = "対象キー", DropDownStyle = ComboBoxStyle.DropDownList,
-                Bounds = new Rectangle(24, 323, 161, 32), Font = new Font("Yu Gothic UI", 12),
+                Bounds = new Rectangle(24, 323, 145, 32), Font = new Font("Yu Gothic UI", 12),
                 MaxDropDownItems = 12
             };
             buttonPicker.Items.AddRange(ButtonChoice.All);
             Controls.Add(buttonPicker);
+            detect = new Button {
+                Text = "キーを検出", Bounds = new Rectangle(178, 320, 112, 35), Enabled = false,
+                Font = new Font("Yu Gothic UI", 10, FontStyle.Bold), FlatStyle = FlatStyle.Flat,
+                BackColor = Color.FromArgb(230, 240, 255), ForeColor = Blue, UseVisualStyleBackColor = false
+            };
+            detect.FlatAppearance.BorderSize = 0;
+            detect.Click += delegate { ToggleDetection(); };
+            Controls.Add(detect);
             graceEditor = new NumericUpDown {
                 AccessibleName = "解除猶予（ミリ秒）", Maximum = SoloSettings.MaxGraceMs, Increment = 50,
-                Bounds = new Rectangle(201, 323, 113, 32), Font = new Font("Yu Gothic UI", 12)
+                Bounds = new Rectangle(307, 323, 133, 32), Font = new Font("Yu Gothic UI", 12)
             };
             Controls.Add(graceEditor);
             save = new Button {
-                Text = "設定を保存", Bounds = new Rectangle(330, 319, 110, 38), Enabled = false,
+                Text = "設定を保存", Bounds = new Rectangle(307, 374, 133, 38), Enabled = false,
                 Font = new Font("Yu Gothic UI", 10, FontStyle.Bold), FlatStyle = FlatStyle.Flat,
                 BackColor = Blue, ForeColor = Color.White, UseVisualStyleBackColor = false
             };
             save.FlatAppearance.BorderSize = 0;
+            save.EnabledChanged += delegate {
+                save.BackColor = save.Enabled ? Blue : Color.FromArgb(235, 239, 244);
+            };
+            save.BackColor = Color.FromArgb(235, 239, 244);
             Controls.Add(save);
-            feedback = Caption(this, "", 22, 364, 420, 50, 10, Muted, false);
-            feedback.TextAlign = ContentAlignment.TopLeft;
+            feedback = Caption(this, "", 22, 358, 281, 68, 10, Muted, false);
             FillSettings(input.Active);
             Feedback(warning ?? SettingsHint, warning != null);
             buttonPicker.SelectedIndexChanged += delegate { Feedback(SettingsHint, false); };
             graceEditor.ValueChanged += delegate { Feedback(SettingsHint, false); };
             reset.LinkClicked += delegate { FillSettings(SoloSettings.Default); };
             save.Click += delegate { SaveSettings(); };
-            Controls.Add(new Panel { Bounds = new Rectangle(24, 418, 416, 1),
+            Controls.Add(new Panel { Bounds = new Rectangle(24, 430, 416, 1),
                                      BackColor = Color.FromArgb(219, 227, 235) });
-            closeHint = Caption(this, "「×」でタスクトレイに格納", 23, 433, 269, 26, 10, Ink, false);
-            logLabel = Caption(this, "ログ   " + LogName, 23, 458, 269, 26, 9, Muted, false);
+            closeHint = Caption(this, "「×」でタスクトレイに格納", 23, 445, 269, 26, 10, Ink, false);
+            logLabel = Caption(this, "ログ   " + LogName, 23, 470, 269, 26, 9, Muted, false);
             stop = new Button {
-                Text = "アプリを終了", Bounds = new Rectangle(302, 439, 138, 40),
+                Text = "アプリを終了", Bounds = new Rectangle(302, 451, 138, 40),
                 Font = new Font("Yu Gothic UI", 10), FlatStyle = FlatStyle.Flat,
                 BackColor = Color.White, ForeColor = Ink, UseVisualStyleBackColor = false
             };
@@ -117,7 +129,7 @@ namespace HandyInsertSolo
             menu.Items.Add(trayStatus);
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("ウィンドウを表示", null, delegate { RestoreWindow(); });
-            menu.Items.Add("設定を開く", null, delegate { RestoreWindow(); buttonPicker.Focus(); });
+            menu.Items.Add("設定を開く", null, delegate { RestoreWindow(); detect.Focus(); });
             menu.Items.Add("終了", null, delegate { RequestExit(); });
             tray.ContextMenuStrip = menu;
             tray.Icon = Icon;
@@ -127,9 +139,63 @@ namespace HandyInsertSolo
                 if (e.Button == MouseButtons.Left) RestoreWindow();
             };
             refresh.Tick += delegate { RefreshState(); };
+            Deactivate += delegate { CancelDetection(); };
+            VisibleChanged += delegate { if (!Visible) CancelDetection(); };
         }
 
-        private const string SettingsHint = "Handy 側も同じキーに設定してください。\n猶予は 0～10,000 ms。待機中に保存できます。";
+        private const string SettingsHint = "Handy 側も同じキーに設定します。\n猶予は 0～10,000 ms です。";
+
+        private void ToggleDetection()
+        {
+            if (input.Detection != null) { CancelDetection(); return; }
+            if (finished || applying != null || input.State != Phase.Ready) return;
+            input.Detection = new KeyDetection(Handle, Environment.TickCount);
+            save.Enabled = buttonPicker.Enabled = graceEditor.Enabled = reset.Enabled = false;
+            detect.Text = "キャンセル";
+            ShowStatus("使いたいキーを押してください", "キーを1つ押して離すと、設定欄に入ります。",
+                       Color.FromArgb(230, 240, 255), Blue);
+            Feedback("Esc でキャンセルできます。\n10 秒間入力がないと終了します。", false);
+        }
+
+        private void CancelDetection()
+        {
+            if (input.Detection != null) EndDetection("キーの検出をキャンセルしました。", false);
+        }
+
+        private void EndDetection(string message, bool error)
+        {
+            input.Detection = null;
+            buttonPicker.Enabled = graceEditor.Enabled = reset.Enabled = true;
+            detect.Text = "キーを検出";
+            displayedSettings = null; // Redraw the active shortcut on the next refresh.
+            Feedback(message, error);
+        }
+
+        private void PollDetection(Phase phase)
+        {
+            KeyDetection request = input.Detection;
+            if (request == null) return;
+            if (phase != Phase.Ready) { CancelDetection(); return; }
+            switch (request.State)
+            {
+                case DetectionState.Selected:
+                    buttonPicker.SelectedItem = request.Choice;
+                    EndDetection(request.Choice + " を検出しました。\n「設定を保存」で反映します。", false);
+                    break;
+                case DetectionState.Unsupported:
+                    EndDetection("このキーには対応していません。\n別のキーを選んでください。", true);
+                    break;
+                case DetectionState.Cancelled:
+                    CancelDetection();
+                    break;
+                default:
+                    if (request.Expired(Environment.TickCount))
+                        EndDetection("時間切れです。もう一度検出してください。", false);
+                    else if (request.State == DetectionState.Pressed && request.Choice != null)
+                        Feedback(request.Choice + " を検出しました。\nキーを離してください。", false);
+                    break;
+            }
+        }
 
         private void FillSettings(SoloSettings settings)
         {
@@ -145,7 +211,7 @@ namespace HandyInsertSolo
 
         private void SaveSettings()
         {
-            if (finished || applying != null || input.State != Phase.Ready) return;
+            if (finished || applying != null || input.Detection != null || input.State != Phase.Ready) return;
             var next = new SoloSettings((ButtonChoice)buttonPicker.SelectedItem, (int)graceEditor.Value);
             try { next.Save(settingsPath); }
             catch (Exception ex)
@@ -155,7 +221,7 @@ namespace HandyInsertSolo
                 return;
             }
             applying = next;
-            save.Enabled = false;
+            save.Enabled = detect.Enabled = false;
             Feedback("保存しました。キーの解除後に反映します。", false);
             input.Configure(next);
         }
@@ -249,6 +315,8 @@ namespace HandyInsertSolo
             if (restore.WaitOne(0)) RestoreWindow();
             Drain();
             Phase state = logFailed ? Phase.Stopped : input.State;
+            PollDetection(state);
+            if (input.Detection != null) return;
             SoloSettings current = input.Active;
             if (state == displayed && displayedSettings == current) return;
             displayed = state;
@@ -260,7 +328,7 @@ namespace HandyInsertSolo
                 applying = null;
                 Feedback("設定を保存しました。\nHandy 側も " + current.Button + " に設定してください。", false);
             }
-            save.Enabled = state == Phase.Ready && applying == null;
+            save.Enabled = detect.Enabled = state == Phase.Ready && applying == null;
             switch (state)
             {
                 case Phase.Ready:
@@ -317,6 +385,7 @@ namespace HandyInsertSolo
         {
             if (finished) return;
             finished = true;
+            input.Detection = null;
             refresh.Stop();
             input.Stop(); // Join after unhook and release, before the last log flush.
             Drain();

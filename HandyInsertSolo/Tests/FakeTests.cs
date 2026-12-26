@@ -277,6 +277,39 @@ namespace HandyInsertSolo
             finally { File.Delete(path); }
         }
 
+        private static void DetectKey()
+        {
+            IntPtr form = new IntPtr(8);
+            foreach (ButtonChoice key in ButtonChoice.All)
+            {
+                var request = new KeyDetection(form, 10);
+                Check(!request.Consume(IntPtr.Zero, 11, key.Code, 0x100, 0), "requires foreground");
+                Check(!request.Consume(form, 12, key.Code, 0x101, 0x80), "ignore orphan release");
+                Check(!request.Consume(form, 13, key.Code, 0x100, 0x10) &&
+                      !request.Consume(form, 14, key.Code, 0x104, 0x02), "ignore simulated input");
+                Check(request.State == DetectionState.Waiting && request.Choice == null, "no false choice");
+                Check(request.Consume(form, 15, key.Code, 0x100, 0) &&
+                      request.Consume(form, 16, key.Code, 0x100, 0), "capture down and repeats");
+                Check(!request.Consume(form, 17, 0x1B, 0x101, 0x80), "ignore another release");
+                Check(request.State == DetectionState.Pressed && request.Choice == key, "show detected key");
+                int release = 18 + KeyDetection.TimeoutMs;
+                Check(!request.Expired(release) && request.Consume(form, release, key.Code, 0x101, 0x80) &&
+                      request.State == DetectionState.Selected && request.Choice == key, "consume matching release");
+                Check(!request.Consume(form, release + 1, key.Code, 0x100, 0), "one choice only");
+            }
+            var cancel = new KeyDetection(form, 0);
+            Check(cancel.Consume(form, 1, 0x1B, 0x100, 0) && cancel.Consume(form, 2, 0x1B, 0x101, 0x80) &&
+                  cancel.State == DetectionState.Cancelled && cancel.Choice == null, "Escape");
+            var unsupported = new KeyDetection(form, 0);
+            Check(!unsupported.Consume(form, 1, 0xA0, 0x100, 0) &&
+                  unsupported.State == DetectionState.Unsupported && unsupported.Choice == null, "unsupported");
+            int start = int.MaxValue - 50;
+            var expired = new KeyDetection(form, start);
+            int end = unchecked(start + KeyDetection.TimeoutMs);
+            Check(!expired.Expired(end - 1) && expired.Expired(end) &&
+                  !expired.Consume(form, end, 0x77, 0x100, 0), "timeout across tick wrap");
+        }
+
         private static int Main()
         {
             try
@@ -299,6 +332,8 @@ namespace HandyInsertSolo
                 Console.WriteLine("PASS  idle-only changes, original scan codes, 0..10000 ms, per-button log");
                 SettingsFile();
                 Console.WriteLine("PASS  settings defaults, round trip, replacement and invalid files");
+                DetectKey();
+                Console.WriteLine("PASS  foreground detection, repeats, release, Escape, unsupported keys and timeout");
                 return 0;
             }
             catch (Exception ex)

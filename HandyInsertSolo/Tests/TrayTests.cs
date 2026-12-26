@@ -13,6 +13,7 @@ namespace HandyInsertSolo
     {
         internal int Starts, Stops, Changes;
         internal SoloSettings Active = SoloSettings.Default;
+        internal volatile KeyDetection Detection;
         internal WindowsInput(SoloSettings initial) { Active = initial; }
         internal void Configure(SoloSettings next) { Changes++; Active = next; }
         internal Phase State;
@@ -57,6 +58,7 @@ namespace HandyInsertSolo
                     ComboBox key = Field<ComboBox>(form, "buttonPicker");
                     NumericUpDown grace = Field<NumericUpDown>(form, "graceEditor");
                     Button save = Field<Button>(form, "save");
+                    Button detect = Field<Button>(form, "detect");
                     int step = 0;
                     int ticks = 0;
                     using (var test = new Timer { Interval = 40 })
@@ -71,7 +73,14 @@ namespace HandyInsertSolo
                                     Check(tray.Visible && form.Visible, "startup visibility");
                                     Check(save.Enabled && grace.Value == 800 && key.SelectedItem == ButtonChoice.Insert &&
                                           tray.Text.Contains("Insert 800 ms"), "default controls");
+                                    detect.PerformClick();
+                                    Check(input.Detection != null && !save.Enabled && !key.Enabled &&
+                                          !grace.Enabled && detect.Text == "キャンセル", "enter detection");
+                                    detect.PerformClick();
+                                    Check(input.Detection == null && key.SelectedItem == ButtonChoice.Insert, "cancel detection");
+                                    detect.PerformClick();
                                     form.Close();
+                                    Check(input.Detection == null, "hide cancels detection");
                                     Check(!form.Visible && !form.IsDisposed && input.Stops == 0 && tray.Visible,
                                         "close must hide without stopping");
                                     input.State = Phase.Holding;
@@ -83,7 +92,7 @@ namespace HandyInsertSolo
                                     Check(writer.ToString().Contains("gap=42ms"), "hidden log drain");
                                     Check(Field<Label>(form, "last").Text == "42 ms", "hidden counter");
                                     Check(tray.Text.Contains("復旧 1回 / 42 ms"), "tray gap summary");
-                                    Check(!save.Enabled, "save disabled while holding");
+                                    Check(!save.Enabled && !detect.Enabled, "save and detection disabled while holding");
                                     menu.Items[2].PerformClick();
                                     Check(form.Visible && input.Starts == 1, "menu restore");
                                     form.Close();
@@ -98,22 +107,37 @@ namespace HandyInsertSolo
                                     Check(!form.Visible && tray.Visible && input.Stops == 0, "minimize to tray");
                                     menu.Items[3].PerformClick();
                                     Check(form.Visible && form.WindowState == FormWindowState.Normal, "restore minimized");
-                                    key.SelectedItem = Array.Find(ButtonChoice.All, b => b.Name == "F8");
                                     grace.Value = 1750;
                                     input.State = Phase.Grace;
                                     break;
                                 case 4:
                                     if (!tray.Text.Contains("解除待ち")) return;
                                     save.PerformClick();
-                                    Check(!save.Enabled && input.Changes == 0 && !File.Exists(path), "no save during grace");
+                                    Check(!save.Enabled && !detect.Enabled && input.Changes == 0 && !File.Exists(path),
+                                          "no save or detection during grace");
                                     input.State = Phase.Ready;
                                     break;
                                 case 5:
                                     if (!save.Enabled) return;
+                                    detect.PerformClick();
+                                    Check(input.Detection.Consume(form.Handle, Environment.TickCount, 0x77, 0x100, 0),
+                                          "F8 press captured");
+                                    break;
+                                case 6:
+                                    if (!Field<Label>(form, "feedback").Text.Contains("離して")) return;
+                                    Check(!save.Enabled && key.SelectedItem == ButtonChoice.Insert, "wait for release");
+                                    Check(input.Detection.Consume(form.Handle, Environment.TickCount, 0x77, 0x101, 0x80),
+                                          "F8 release captured");
+                                    break;
+                                case 7:
+                                    if (!save.Enabled) return;
+                                    Check(key.Text == "F8" && input.Active.Button == ButtonChoice.Insert &&
+                                          grace.Value == 1750 && input.Changes == 0 && !File.Exists(path) &&
+                                          !writer.ToString().Contains("F8"), "only edit the unsaved selection");
                                     save.PerformClick();
                                     Check(input.Changes == 1 && input.Starts == 1, "save without restart");
                                     break;
-                                case 6:
+                                case 8:
                                     if (!save.Enabled) return;
                                     string warning;
                                     var loaded = SoloSettings.Load(path, out warning);
@@ -142,13 +166,14 @@ namespace HandyInsertSolo
                         {
                             test.Start();
                             Application.Run(form);
-                            Check(step == 7 && input.Stops == 1 && !tray.Visible, "exit from hidden tray");
+                            Check(step == 9 && input.Stops == 1 && !tray.Visible, "exit from hidden tray");
                         }
                         finally { form.Finish(); }
                     }
                 }
                 Console.WriteLine("PASS  close/minimize to tray, hidden updates, menu/launcher restore and explicit exit");
                 Console.WriteLine("PASS  settings controls, save protection, live update, persistence and failed save");
+                Console.WriteLine("PASS  detection UI, cancel, hide, preview, release and explicit save");
                 return 0;
             }
             catch (Exception ex)

@@ -22,6 +22,13 @@ namespace HandyInsertSolo
         internal static readonly ButtonChoice Insert = new ButtonChoice(0x2D, "Insert");
         internal static readonly ButtonChoice[] All = Choices().ToArray();
 
+        internal static ButtonChoice FromCode(int code)
+        {
+            foreach (ButtonChoice item in All)
+                if (item.Code == code) return item;
+            return null;
+        }
+
         private static List<ButtonChoice> Choices()
         {
             var items = new List<ButtonChoice> { Insert };
@@ -41,6 +48,16 @@ namespace HandyInsertSolo
             items.Add(new ButtonChoice(0x6D, "Num -"));
             items.Add(new ButtonChoice(0x6E, "Num ."));
             items.Add(new ButtonChoice(0x6F, "Num /"));
+            items.Add(new ButtonChoice(0x25, "Left"));
+            items.Add(new ButtonChoice(0x26, "Up"));
+            items.Add(new ButtonChoice(0x27, "Right"));
+            items.Add(new ButtonChoice(0x28, "Down"));
+            items.Add(new ButtonChoice(0x20, "Space"));
+            items.Add(new ButtonChoice(0x09, "Tab"));
+            items.Add(new ButtonChoice(0x08, "Backspace"));
+            items.Add(new ButtonChoice(0x0D, "Enter"));
+            for (char c = 'A'; c <= 'Z'; c++) items.Add(new ButtonChoice(c, c.ToString()));
+            for (char c = '0'; c <= '9'; c++) items.Add(new ButtonChoice(c, c.ToString()));
             return items;
         }
     }
