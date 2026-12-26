@@ -12,15 +12,22 @@ if exist "Tests\FakeTests.exe" (
     echo Tests\FakeTests.exe already exists. Leaving it untouched.
     goto failed
 )
-"%CSC%" /nologo /codepage:65001 /warnaserror+ /target:exe /out:Tests\FakeTests.exe InsertHold.cs Tests\FakeTests.cs
+"%CSC%" /nologo /codepage:65001 /warnaserror+ /target:exe /out:Tests\FakeTests.exe SoloSettings.cs InsertHold.cs Tests\FakeTests.cs
 if errorlevel 1 goto failed
 "Tests\FakeTests.exe"
 set "RESULT=%ERRORLEVEL%"
 del /q "Tests\FakeTests.exe"
 if not "%RESULT%"=="0" goto failed
 if /i "%~1"=="test" goto done
-"%CSC%" /nologo /codepage:65001 /warnaserror+ /optimize+ /platform:anycpu /target:winexe /out:HandyInsertSolo.exe /win32icon:Insert.ico /reference:System.Windows.Forms.dll /reference:System.Drawing.dll InsertHold.cs WindowsInput.cs MainForm.cs
+if not exist "obj\" mkdir "obj" || goto failed
+"%CSC%" /nologo /codepage:65001 /warnaserror+ /optimize+ /platform:anycpu /target:winexe /out:obj\HandyInsertSolo.exe /win32icon:Insert.ico /reference:System.Windows.Forms.dll /reference:System.Drawing.dll SoloSettings.cs InsertHold.cs WindowsInput.cs MainForm.cs
 if errorlevel 1 goto failed
+move /y "obj\HandyInsertSolo.exe" "HandyInsertSolo.next.exe" >nul || goto failed
+if /i "%~1"=="stage" (
+    echo Staged the update. Exit the running app, then use Start-HandyInsertSolo.cmd.
+    goto done
+)
+move /y "HandyInsertSolo.next.exe" "HandyInsertSolo.exe" >nul || goto failed
 echo Built HandyInsertSolo.exe. The app was not started.
 goto done
 :traytest
@@ -28,7 +35,7 @@ if exist "Tests\TrayTests.exe" (
     echo Tests\TrayTests.exe already exists. Leaving it untouched.
     goto failed
 )
-"%CSC%" /nologo /codepage:65001 /warnaserror+ /target:exe /main:HandyInsertSolo.TrayTests /win32icon:Insert.ico /out:Tests\TrayTests.exe /reference:System.Windows.Forms.dll /reference:System.Drawing.dll InsertHold.cs MainForm.cs Tests\TrayTests.cs
+"%CSC%" /nologo /codepage:65001 /warnaserror+ /target:exe /main:HandyInsertSolo.TrayTests /win32icon:Insert.ico /out:Tests\TrayTests.exe /reference:System.Windows.Forms.dll /reference:System.Drawing.dll SoloSettings.cs InsertHold.cs MainForm.cs Tests\TrayTests.cs
 if errorlevel 1 goto failed
 "Tests\TrayTests.exe"
 set "RESULT=%ERRORLEVEL%"

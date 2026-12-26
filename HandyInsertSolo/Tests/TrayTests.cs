@@ -11,7 +11,10 @@ namespace HandyInsertSolo
     internal enum Phase { Starting, Ready, Holding, Grace, Stopped }
     internal sealed class WindowsInput : IDisposable
     {
-        internal int Starts, Stops;
+        internal int Starts, Stops, Changes;
+        internal SoloSettings Active = SoloSettings.Default;
+        internal WindowsInput(SoloSettings initial) { Active = initial; }
+        internal void Configure(SoloSettings next) { Changes++; Active = next; }
         internal Phase State;
         internal string Error { get { return null; } }
         internal readonly ConcurrentQueue<Entry> Events = new ConcurrentQueue<Entry>();
@@ -36,20 +39,24 @@ namespace HandyInsertSolo
         [STAThread]
         private static int Main()
         {
+            string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".ini");
             try
             {
                 Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
                 Application.EnableVisualStyles();
                 using (var signal = new System.Threading.AutoResetEvent(false))
-                using (var input = new WindowsInput())
+                using (var input = new WindowsInput(SoloSettings.Default))
                 using (var writer = new StringWriter())
-                using (var form = new MainForm(input, signal, writer))
+                using (var form = new MainForm(input, signal, path, null, writer))
                 {
                     form.StartPosition = FormStartPosition.Manual;
                     form.Location = new Point(-16000, -16000);
                     form.ShowInTaskbar = false;
                     NotifyIcon tray = Field<NotifyIcon>(form, "tray");
                     ContextMenuStrip menu = tray.ContextMenuStrip;
+                    ComboBox key = Field<ComboBox>(form, "buttonPicker");
+                    NumericUpDown grace = Field<NumericUpDown>(form, "graceEditor");
+                    Button save = Field<Button>(form, "save");
                     int step = 0;
                     int ticks = 0;
                     using (var test = new Timer { Interval = 40 })
@@ -62,11 +69,13 @@ namespace HandyInsertSolo
                                 case 0:
                                     if (input.Starts != 1 || !tray.Text.Contains("待機中")) return;
                                     Check(tray.Visible && form.Visible, "startup visibility");
+                                    Check(save.Enabled && grace.Value == 800 && key.SelectedItem == ButtonChoice.Insert &&
+                                          tray.Text.Contains("Insert 800 ms"), "default controls");
                                     form.Close();
                                     Check(!form.Visible && !form.IsDisposed && input.Stops == 0 && tray.Visible,
                                         "close must hide without stopping");
                                     input.State = Phase.Holding;
-                                    input.Events.Enqueue(new Entry(Signal.Recovered,
+                                    input.Events.Enqueue(new Entry(input.Active.Button, Signal.Recovered,
                                         DateTimeOffset.UtcNow, 100, 100, 42));
                                     break;
                                 case 1:
@@ -74,6 +83,7 @@ namespace HandyInsertSolo
                                     Check(writer.ToString().Contains("gap=42ms"), "hidden log drain");
                                     Check(Field<Label>(form, "last").Text == "42 ms", "hidden counter");
                                     Check(tray.Text.Contains("復旧 1回 / 42 ms"), "tray gap summary");
+                                    Check(!save.Enabled, "save disabled while holding");
                                     menu.Items[2].PerformClick();
                                     Check(form.Visible && input.Starts == 1, "menu restore");
                                     form.Close();
@@ -86,10 +96,44 @@ namespace HandyInsertSolo
                                     break;
                                 case 3:
                                     Check(!form.Visible && tray.Visible && input.Stops == 0, "minimize to tray");
-                                    menu.Items[2].PerformClick();
-                                    Check(form.Visible && form.WindowState == FormWindowState.Normal, "restore minimized");
-                                    form.Close();
                                     menu.Items[3].PerformClick();
+                                    Check(form.Visible && form.WindowState == FormWindowState.Normal, "restore minimized");
+                                    key.SelectedItem = Array.Find(ButtonChoice.All, b => b.Name == "F8");
+                                    grace.Value = 1750;
+                                    input.State = Phase.Grace;
+                                    break;
+                                case 4:
+                                    if (!tray.Text.Contains("解除待ち")) return;
+                                    save.PerformClick();
+                                    Check(!save.Enabled && input.Changes == 0 && !File.Exists(path), "no save during grace");
+                                    input.State = Phase.Ready;
+                                    break;
+                                case 5:
+                                    if (!save.Enabled) return;
+                                    save.PerformClick();
+                                    Check(input.Changes == 1 && input.Starts == 1, "save without restart");
+                                    break;
+                                case 6:
+                                    if (!save.Enabled) return;
+                                    string warning;
+                                    var loaded = SoloSettings.Load(path, out warning);
+                                    Check(warning == null && loaded.Button.Name == "F8" && loaded.GraceMs == 1750,
+                                          "saved fields");
+                                    Check(Field<Label>(form, "activeButton").Text == "F8" &&
+                                          Field<Label>(form, "activeGrace").Text.Contains("1750 ms") &&
+                                          tray.Text.Contains("F8 1750 ms"), "updated labels and tray");
+                                    Check(Field<Label>(form, "feedback").Text.Contains("保存しました"), "save feedback");
+                                    using (FileStream locked = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.None))
+                                    {
+                                        grace.Value = 900;
+                                        save.PerformClick();
+                                        Check(input.Changes == 1 && input.Active.GraceMs == 1750 &&
+                                              Field<Label>(form, "feedback").Text.Contains("保存できません"),
+                                              "failed save leaves monitoring unchanged");
+                                    }
+                                    Check(SoloSettings.Load(path, out warning).GraceMs == 1750, "file survives failed save");
+                                    form.Close();
+                                    menu.Items[4].PerformClick();
                                     break;
                             }
                             step++;
@@ -98,12 +142,13 @@ namespace HandyInsertSolo
                         {
                             test.Start();
                             Application.Run(form);
-                            Check(step == 4 && input.Stops == 1 && !tray.Visible, "exit from hidden tray");
+                            Check(step == 7 && input.Stops == 1 && !tray.Visible, "exit from hidden tray");
                         }
                         finally { form.Finish(); }
                     }
                 }
                 Console.WriteLine("PASS  close/minimize to tray, hidden updates, menu/launcher restore and explicit exit");
+                Console.WriteLine("PASS  settings controls, save protection, live update, persistence and failed save");
                 return 0;
             }
             catch (Exception ex)
@@ -111,6 +156,7 @@ namespace HandyInsertSolo
                 Console.Error.WriteLine(ex.ToString());
                 return 1;
             }
+            finally { File.Delete(path); }
         }
     }
 }

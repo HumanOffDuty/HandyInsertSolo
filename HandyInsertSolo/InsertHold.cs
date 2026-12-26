@@ -6,19 +6,17 @@ namespace HandyInsertSolo
     // None of the code in this file accesses Windows input, files or the clock.
     internal enum Signal
     {
-        InsertDown, InsertUp, Recovered, SentUp, SentDown, UpFailed, DownFailed
+        ButtonDown, ButtonUp, Recovered, SentUp, SentDown, UpFailed, DownFailed
     }
 
     internal enum Route { Pass, Suppress, Failed }
 
     internal static class InsertFilter
     {
-        internal const int VirtualKey = 0x2D;
-
-        internal static bool Accept(int key, int message, int flags, out bool down)
+        internal static bool Accept(ButtonChoice target, int key, int message, int flags, out bool down)
         {
             down = message == 0x100 || message == 0x104; // WM_KEYDOWN, WM_SYSKEYDOWN
-            return key == VirtualKey && (flags & (0x10 | 0x02)) == 0 &&
+            return key == target.Code && (flags & (0x10 | 0x02)) == 0 &&
                    (down || message == 0x101 || message == 0x105);
         }
 
@@ -32,12 +30,14 @@ namespace HandyInsertSolo
     internal struct Entry
     {
         internal readonly Signal Kind;
+        private readonly ButtonChoice button;
         private readonly DateTimeOffset utc;
         private readonly long tick;
         internal readonly int GapMs;
 
-        internal Entry(Signal kind, DateTimeOffset utcNow, long now, long? eventTick, int gapMs)
+        internal Entry(ButtonChoice button, Signal kind, DateTimeOffset utcNow, long now, long? eventTick, int gapMs)
         {
+            this.button = button;
             Kind = kind;
             tick = eventTick ?? now;
             utc = utcNow.AddMilliseconds(tick - now);
@@ -50,50 +50,73 @@ namespace HandyInsertSolo
             string label;
             switch (Kind)
             {
-                case Signal.InsertDown: label = "INSERT DOWN"; break;
-                case Signal.InsertUp: label = "INSERT UP"; break;
+                case Signal.ButtonDown: label = "DOWN"; break;
+                case Signal.ButtonUp: label = "UP"; break;
                 case Signal.Recovered:
-                    label = "INSERT RECOVERED gap=" + GapMs.ToString(CultureInfo.InvariantCulture) + "ms";
+                    label = "RECOVERED gap=" + GapMs.ToString(CultureInfo.InvariantCulture) + "ms";
                     break;
-                case Signal.SentUp: label = "INSERT SYNTHETIC UP"; break;
-                case Signal.SentDown: label = "INSERT SYNTHETIC DOWN"; break;
-                case Signal.UpFailed: label = "INSERT SYNTHETIC UP failed"; break;
-                case Signal.DownFailed: label = "INSERT SYNTHETIC DOWN failed"; break;
+                case Signal.SentUp: label = "SYNTHETIC UP"; break;
+                case Signal.SentDown: label = "SYNTHETIC DOWN"; break;
+                case Signal.UpFailed: label = "SYNTHETIC UP failed"; break;
+                case Signal.DownFailed: label = "SYNTHETIC DOWN failed"; break;
                 default: throw new ArgumentOutOfRangeException();
             }
             return string.Format(CultureInfo.InvariantCulture,
-                "{0:yyyy-MM-dd'T'HH:mm:ss.fff'Z'} uptime={1}ms {2}", utc.UtcDateTime, tick, label);
+                "{0:yyyy-MM-dd'T'HH:mm:ss.fff'Z'} uptime={1}ms {2} {3}", utc.UtcDateTime, tick,
+                button.Name.ToUpperInvariant(), label);
+        }
+    }
+
+    internal struct Stroke
+    {
+        internal readonly ushort Scan;
+        internal readonly bool Extended;
+
+        internal Stroke(ushort scan, bool extended)
+        {
+            Scan = scan;
+            Extended = extended;
         }
     }
 
     // One owner thread serializes physical edges, timeout and shutdown.
     internal sealed class InsertHold
     {
-        internal const int GraceMs = 200;
-        // Arguments are DOWN and extended-key flag. The output key is always Insert.
-        private readonly Func<bool, bool, bool> sendInsert;
+        private readonly Func<bool, ButtonChoice, Stroke, bool> send;
         private readonly Action<Signal, long?, int> record;
         private long? releasedAt;
-        private bool extended;
+        private Stroke stroke;
+        private volatile SoloSettings settings;
+        internal SoloSettings Settings { get { return settings; } }
         internal bool Held { get; private set; }
         internal bool Pending { get { return releasedAt.HasValue; } }
 
-        internal InsertHold(Func<bool, bool, bool> sendInsert, Action<Signal, long?, int> record)
+        internal InsertHold(SoloSettings initial, Func<bool, ButtonChoice, Stroke, bool> send,
+                            Action<Signal, long?, int> record)
         {
-            this.sendInsert = sendInsert;
+            settings = initial;
+            this.send = send;
             this.record = record;
         }
 
-        internal Route Insert(bool down, long time, bool isExtended)
+        // The input thread applies both fields only after the previous UP has been sent.
+        internal bool TryConfigure(SoloSettings next)
         {
-            record(down ? Signal.InsertDown : Signal.InsertUp, time, 0);
+            if (Held) return false;
+            settings = next;
+            return true;
+        }
+
+        internal Route Insert(bool down, long time, Stroke physical)
+        {
+            record(down ? Signal.ButtonDown : Signal.ButtonUp, time, 0);
             if (!Held)
             {
                 // Deliver the original physical DOWN. An orphan UP may belong to a
                 // press that pre-dates the hook, so it must also go through.
                 if (down)
                 {
-                    extended = isExtended;
+                    stroke = physical;
                     Held = true;
                 }
                 return Route.Pass;
@@ -116,16 +139,17 @@ namespace HandyInsertSolo
             // could deliver it before the queued UP. Suppress it and queue both
             // edges in order, using each press's original extended flag.
             if (!Stop()) return Route.Failed;
-            extended = isExtended;
+            stroke = physical;
             return SetOutput(true) ? Route.Suppress : Route.Failed;
         }
 
-        // -1 is INFINITE. The first expired integer millisecond is 201, not 200.
+        // -1 is INFINITE. The grace period includes the exact deadline.
         internal int WaitMs(long now)
         {
             if (!Pending) return -1;
             long age = Math.Max(0L, now - releasedAt.Value);
-            return age > GraceMs ? 0 : GraceMs + 1 - (int)age;
+            int grace = settings.GraceMs;
+            return age > grace ? 0 : grace + 1 - (int)age;
         }
 
         internal bool Advance(long now)
@@ -141,7 +165,7 @@ namespace HandyInsertSolo
 
         private bool SetOutput(bool down)
         {
-            bool ok = sendInsert(down, extended);
+            bool ok = send(down, settings.Button, stroke);
             if (ok) Held = down; // On failed UP we still owe a release.
             record(down ? (ok ? Signal.SentDown : Signal.DownFailed)
                         : (ok ? Signal.SentUp : Signal.UpFailed), null, 0);
